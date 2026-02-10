@@ -1,0 +1,63 @@
+name: mana_app
+description: La App Divina de Bloqueo de Pantalla
+publish_to: 'none'
+version: 1.0.18+19
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  
+  # Core Features
+  flutter_riverpod: ^2.6.1
+  shared_preferences: ^2.3.0
+  
+  # The "Lock Screen" Magic
+  flutter_overlay_window: ^0.5.0
+  workmanager: ^0.9.0
+  flutter_local_notifications: ^19.0.0
+
+  # Media
+  video_player: ^2.9.0
+  chewie: ^1.8.0
+  audioplayers: ^6.0.0
+  youtube_player_flutter: ^9.0.0
+  flutter_inappwebview: ^6.0.0
+  url_launcher: ^6.3.0
+  http: ^1.2.0
+
+
+  # UI
+  glassmorphism: ^3.0.0
+  google_fonts: ^6.2.0
+  lucide_icons: ^0.257.0
+  google_mobile_ads: ^5.3.0
+  package_info_plus: ^9.0.0
+  confetti: ^0.7.0
+  share_plus: ^10.0.0
+  flutter_animate: ^4.5.0
+  cached_network_image: ^3.3.0
+  image_picker: ^1.0.7
+  o3d: ^3.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/app_logo.png
+    - assets/youtube_logo.png
+    - assets/spotify_logo.png
+    - assets/rvr1960.json
+
+flutter_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/app_logo_padded.png"
+  min_sdk_android: 21
