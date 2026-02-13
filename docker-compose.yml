@@ -1,0 +1,46 @@
+version: "3.8"
+
+services:
+  # ─── PostgreSQL Database ───────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: ${DB_USER:-mana_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-mana_secret_2024}
+      POSTGRES_DB: ${DB_NAME:-mana}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-mana_user} -d ${DB_NAME:-mana}" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── Backend API ───────────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-mana_user}
+      DB_PASSWORD: ${DB_PASSWORD:-mana_secret_2024}
+      DB_NAME: ${DB_NAME:-mana}
+      DB_SSL: "false"
+      PORT: 3001
+    ports:
+      - "3001:3001"
+    volumes:
+      - uploads:/app/public
+
+volumes:
+  pgdata:
+  uploads:

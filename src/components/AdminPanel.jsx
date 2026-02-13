@@ -8,8 +8,12 @@ export function AdminPanel() {
         type: 'youtube',
         url: '',
         is_premiere: false,
-        cover_image: ''
+        cover_image: '',
+        tags: '',
+        channel_name: '',
+        manual_priority: true
     });
+    const [activeUploadMode, setActiveUploadMode] = useState('manual'); // 'manual' or 'database'
 
     const [mediaList, setMediaList] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -18,9 +22,16 @@ export function AdminPanel() {
     const [activeTab, setActiveTab] = useState('all'); // 'all', 'youtube', 'spotify'
     const [activeView, setActiveView] = useState('dashboard'); // 'dashboard', 'users', 'ads'
     const [usersList, setUsersList] = useState([]);
-    const [pendingAds, setPendingAds] = useState([]); // [NEW] Pending Ads State
+    const [pendingAds, setPendingAds] = useState([]);
     const [searchQuery, setSearchQuery] = useState('');
     const [uploadingCover, setUploadingCover] = useState(false);
+
+    // [NEW] Channels & News State
+    const [channels, setChannels] = useState([]);
+    const [newsList, setNewsList] = useState([]);
+    const [newNews, setNewNews] = useState({ title: '', subtitle: '', description: '', video_url: '', action_url: '', image: null });
+    const [showAdminAdForm, setShowAdminAdForm] = useState(false);
+    const [adminAdForm, setAdminAdForm] = useState({ user_id: '', media_type: 'url', media_url: '', flyer: null, video: null });
 
     // Handle cover image upload
     const handleCoverUpload = async (file) => {
@@ -54,8 +65,24 @@ export function AdminPanel() {
     useEffect(() => {
         fetchContent();
         fetchUsers();
-        fetchPendingAds(); // [NEW] Fetch Ads
+        fetchPendingAds();
+        fetchChannels();
+        fetchNews();
     }, []);
+
+    const fetchChannels = async () => {
+        try {
+            const res = await fetch('http://localhost:3001/api/channels');
+            if (res.ok) setChannels((await res.json()).data);
+        } catch (e) { console.error(e); }
+    };
+
+    const fetchNews = async () => {
+        try {
+            const res = await fetch('http://localhost:3001/api/news');
+            if (res.ok) setNewsList((await res.json()).data);
+        } catch (e) { console.error(e); }
+    };
 
     const fetchPendingAds = async () => {
         try {
@@ -129,7 +156,11 @@ export function AdminPanel() {
                     type: newMedia.type,
                     url: newMedia.url,
                     is_premiere: newMedia.is_premiere,
-                    cover_image: newMedia.cover_image
+                    cover_image: newMedia.cover_image,
+                    tags: newMedia.tags,
+                    channel_name: newMedia.channel_name,
+                    manual_priority: activeUploadMode === 'manual',
+                    duration_days: newMedia.duration_days
                 })
             });
 
@@ -137,7 +168,16 @@ export function AdminPanel() {
                 const savedItem = await response.json();
                 setMediaList(prev => [savedItem.data, ...prev]);
                 alert('¡Contenido guardado!');
-                setNewMedia({ title: '', type: newMedia.type, url: '', is_premiere: false, cover_image: '' });
+                setNewMedia({
+                    title: '',
+                    type: newMedia.type,
+                    url: '',
+                    is_premiere: false,
+                    cover_image: '',
+                    tags: '',
+                    channel_name: '',
+                    manual_priority: activeUploadMode === 'manual'
+                });
             } else {
                 alert('Error al guardar.');
             }
@@ -264,9 +304,160 @@ export function AdminPanel() {
         </div>
     );
 
+
+
+    const handleChannelUpdate = async (id, url, isActive) => {
+        try {
+            const res = await fetch(`http://localhost:3001/api/channels/${id}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ url, is_active: isActive })
+            });
+            if (res.ok) {
+                alert('Canal actualizado');
+                fetchChannels();
+            }
+        } catch (e) { alert('Error actualizando canal'); }
+    };
+
+    const handleNewsSubmit = async (e) => {
+        e.preventDefault();
+        const formData = new FormData();
+        formData.append('title', newNews.title);
+        formData.append('subtitle', newNews.subtitle);
+        formData.append('description', newNews.description);
+        formData.append('video_url', newNews.video_url);
+        formData.append('action_url', newNews.action_url);
+        if (newNews.image) formData.append('image', newNews.image);
+
+        try {
+            const res = await fetch('http://localhost:3001/api/news', { method: 'POST', body: formData });
+            if (res.ok) {
+                alert('Noticia creada');
+                setNewNews({ title: '', subtitle: '', description: '', video_url: '', action_url: '', image: null });
+                fetchNews();
+            }
+        } catch (e) { alert('Error creando noticia'); }
+    };
+
+    const deleteNews = async (id) => {
+        if (!confirm('Borrar noticia?')) return;
+        await fetch(`http://localhost:3001/api/news/${id}`, { method: 'DELETE' });
+        fetchNews();
+    };
+
+    const handleAdminAdSubmit = async (e) => {
+        e.preventDefault();
+        const formData = new FormData();
+        formData.append('media_type', adminAdForm.media_type);
+        formData.append('media_url', adminAdForm.media_url);
+        if (adminAdForm.flyer) formData.append('flyer', adminAdForm.flyer);
+        if (adminAdForm.video) formData.append('video', adminAdForm.video);
+
+        try {
+            const res = await fetch('http://localhost:3001/api/user-ads/admin', { method: 'POST', body: formData });
+            if (res.ok) {
+                alert('Anuncio creado y aprobado');
+                setShowAdminAdForm(false);
+                fetchPendingAds();
+            } else {
+                alert('Error creando anuncio');
+            }
+        } catch (e) { alert('Error de conexión'); }
+    };
+
+    const renderChannelsNewsView = () => (
+        <div>
+            <h1 style={{ marginBottom: '1.5rem' }}>Canales Externos</h1>
+            <div style={{ background: '#1e293b', padding: '1.5rem', borderRadius: '16px', marginBottom: '2rem' }}>
+                <div style={{ display: 'grid', gap: '1rem' }}>
+                    {channels.map(ch => (
+                        <div key={ch.id} style={{ display: 'flex', gap: '1rem', alignItems: 'center', background: '#0f172a', padding: '1rem', borderRadius: '8px' }}>
+                            <span style={{ width: '100px', fontWeight: 'bold' }}>{ch.label}</span>
+                            <input
+                                type="text"
+                                defaultValue={ch.url}
+                                onBlur={(e) => handleChannelUpdate(ch.id, e.target.value, ch.is_active)}
+                                style={{ flex: 1, padding: '0.5rem', borderRadius: '4px', background: '#1e293b', border: '1px solid #334155', color: 'white' }}
+                            />
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                                <input
+                                    type="checkbox"
+                                    defaultChecked={ch.is_active}
+                                    onChange={(e) => handleChannelUpdate(ch.id, ch.url, e.target.checked)}
+                                /> Activo
+                            </label>
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            <h1 style={{ marginBottom: '1.5rem' }}>Noticias</h1>
+            <div style={{ background: '#1e293b', padding: '1.5rem', borderRadius: '16px' }}>
+                <form onSubmit={handleNewsSubmit} style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '2rem', borderBottom: '1px solid #334155', paddingBottom: '2rem' }}>
+                    <input type="text" placeholder="Título" value={newNews.title} onChange={e => setNewNews({ ...newNews, title: e.target.value })} required style={{ flex: '1 1 300px', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }} />
+                    <input type="text" placeholder="Subtítulo" value={newNews.subtitle} onChange={e => setNewNews({ ...newNews, subtitle: e.target.value })} style={{ flex: '1 1 300px', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }} />
+                    <textarea placeholder="Descripción" value={newNews.description} onChange={e => setNewNews({ ...newNews, description: e.target.value })} style={{ flex: '1 1 100%', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }} />
+                    <input type="text" placeholder="Video URL (Opcional)" value={newNews.video_url} onChange={e => setNewNews({ ...newNews, video_url: e.target.value })} style={{ flex: '1 1 300px', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }} />
+                    <input type="text" placeholder="Link Botón (Opcional)" value={newNews.action_url} onChange={e => setNewNews({ ...newNews, action_url: e.target.value })} style={{ flex: '1 1 300px', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }} />
+                    <div style={{ flex: '1 1 100%' }}>
+                        <label>Imagen Noticia: </label>
+                        <input type="file" onChange={e => setNewNews({ ...newNews, image: e.target.files[0] })} />
+                    </div>
+                    <button type="submit" style={{ padding: '0.75rem 2rem', background: '#fcd34d', color: 'black', fontWeight: 'bold', border: 'none', borderRadius: '8px', cursor: 'pointer' }}>Publicar Noticia</button>
+                </form>
+
+                <div style={{ display: 'grid', gap: '1rem' }}>
+                    {newsList.map(n => (
+                        <div key={n.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#0f172a', padding: '1rem', borderRadius: '8px' }}>
+                            <div>
+                                <h3 style={{ margin: 0 }}>{n.title}</h3>
+                                <p style={{ margin: 0, color: '#94a3b8', fontSize: '0.9rem' }}>{n.subtitle}</p>
+                            </div>
+                            <button onClick={() => deleteNews(n.id)} style={{ padding: '0.5rem', background: '#ef4444', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}><Trash2 size={16} /></button>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+
     const renderAdsView = () => (
         <div>
-            <h1 style={{ marginBottom: '1.5rem' }}>Anuncios Pendientes</h1>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+                <h1 style={{ margin: 0 }}>Anuncios</h1>
+                <button onClick={() => setShowAdminAdForm(!showAdminAdForm)} style={{ padding: '0.75rem 1.5rem', background: '#3b82f6', color: 'white', fontWeight: 'bold', border: 'none', borderRadius: '8px', cursor: 'pointer' }}>
+                    {showAdminAdForm ? 'Cancelar' : '+ Crear Anuncio Admin'}
+                </button>
+            </div>
+
+            {showAdminAdForm && (
+                <div style={{ background: '#1e293b', padding: '1.5rem', borderRadius: '16px', marginBottom: '2rem', border: '1px solid #3b82f6' }}>
+                    <h3 style={{ color: 'white', marginBottom: '1rem' }}>Nuevo Anuncio (Admin)</h3>
+                    <form onSubmit={handleAdminAdSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                        <select onChange={e => setAdminAdForm({ ...adminAdForm, media_type: e.target.value })} style={{ padding: '0.75rem', borderRadius: '8px', background: '#0f172a', color: 'white', border: '1px solid #334155' }}>
+                            <option value="url">Flyer + URL</option>
+                            <option value="video">Video</option>
+                        </select>
+                        {adminAdForm.media_type === 'url' && (
+                            <input type="text" placeholder="URL de Destino" onChange={e => setAdminAdForm({ ...adminAdForm, media_url: e.target.value })} style={{ padding: '0.75rem', borderRadius: '8px', background: '#0f172a', color: 'white', border: '1px solid #334155' }} />
+                        )}
+                        <div>
+                            <label>Flyer (Imagen): </label>
+                            <input type="file" required onChange={e => setAdminAdForm({ ...adminAdForm, flyer: e.target.files[0] })} />
+                        </div>
+                        {adminAdForm.media_type === 'video' && (
+                            <div>
+                                <label>Video (MP4): </label>
+                                <input type="file" onChange={e => setAdminAdForm({ ...adminAdForm, video: e.target.files[0] })} />
+                            </div>
+                        )}
+                        <button type="submit" style={{ padding: '1rem', background: '#22c55e', color: 'white', fontWeight: 'bold', border: 'none', borderRadius: '8px', cursor: 'pointer' }}>Crear y Aprobar</button>
+                    </form>
+                </div>
+            )}
+
+            <h2 style={{ marginBottom: '1rem', color: '#94a3b8' }}>Pendientes de Aprobación</h2>
             <div style={{ background: '#1e293b', padding: '1.5rem', borderRadius: '16px' }}>
                 {pendingAds.length === 0 ? (
                     <p style={{ color: '#94a3b8', textAlign: 'center', padding: '2rem' }}>No hay anuncios pendientes.</p>
@@ -366,6 +557,18 @@ export function AdminPanel() {
                         <Users size={20} /> Usuarios
                     </button>
                     <button
+                        onClick={() => setActiveView('channels_news')}
+                        style={{
+                            background: activeView === 'channels_news' ? 'rgba(255,255,255,0.1)' : 'transparent',
+                            border: 'none',
+                            color: activeView === 'channels_news' ? 'white' : '#94a3b8',
+                            padding: '1rem',
+                            borderRadius: '8px',
+                            display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer'
+                        }}>
+                        <Megaphone size={20} /> Canales y Noticias
+                    </button>
+                    <button
                         onClick={() => setActiveView('ads')}
                         style={{
                             background: activeView === 'ads' ? 'rgba(255,255,255,0.1)' : 'transparent',
@@ -395,21 +598,65 @@ export function AdminPanel() {
                 {activeView === 'dashboard' ? (
                     <>
                         <h1 style={{ marginBottom: '1.5rem' }}>Gestión de Contenido</h1>
-                        {/* Add New Content Form ... (rest of dashboard) */}
-                        <div style={{ background: '#1e293b', padding: '1.5rem', borderRadius: '16px', marginBottom: '2rem' }}>
-                            <h3 style={{ marginBottom: '1rem' }}>Agregar Nuevo</h3>
+
+                        {/* TABS FOR UPLOAD MODE */}
+                        <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
+                            <button
+                                onClick={() => setActiveUploadMode('manual')}
+                                style={{
+                                    flex: 1, padding: '1rem', borderRadius: '12px', cursor: 'pointer', border: '1px solid #334155', fontWeight: 'bold', fontSize: '1rem',
+                                    background: activeUploadMode === 'manual' ? '#fcd34d' : '#1e293b',
+                                    color: activeUploadMode === 'manual' ? '#0f172a' : '#94a3b8'
+                                }}
+                            >
+                                🚀 SUBIDA MANUAL (Destaque)
+                            </button>
+                            <button
+                                onClick={() => setActiveUploadMode('database')}
+                                style={{
+                                    flex: 1, padding: '1rem', borderRadius: '12px', cursor: 'pointer', border: '1px solid #334155', fontWeight: 'bold', fontSize: '1rem',
+                                    background: activeUploadMode === 'database' ? '#3b82f6' : '#1e293b',
+                                    color: activeUploadMode === 'database' ? 'white' : '#94a3b8'
+                                }}
+                            >
+                                📚 CARGA BASE DE DATOS (Relleno)
+                            </button>
+                        </div>
+
+                        {/* Add New Content Form */}
+                        <div style={{ background: '#1e293b', padding: '1.5rem', borderRadius: '16px', marginBottom: '2rem', borderTop: `4px solid ${activeUploadMode === 'manual' ? '#fcd34d' : '#3b82f6'}` }}>
+                            <h3 style={{ marginBottom: '1rem', color: 'white' }}>
+                                {activeUploadMode === 'manual' ? 'Agregar Contenido Destacado' : 'Agregar Contenido a la Base de Datos'}
+                            </h3>
                             <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                                {/* ... Keep form inputs ... */}
+
+                                {/* URL Field */}
+                                <div style={{ flex: '2', minWidth: '300px' }}>
+                                    <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: '#94a3b8' }}>URL</label>
+                                    <input
+                                        type="url"
+                                        value={newMedia.url}
+                                        onChange={(e) => setNewMedia({ ...newMedia, url: e.target.value })}
+                                        placeholder={newMedia.type === 'message' ? 'https://...' : 'https://...'}
+                                        style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }}
+                                        required
+                                    />
+                                </div>
+
+                                {/* Title */}
                                 <div style={{ flex: '1', minWidth: '200px' }}>
                                     <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: '#94a3b8' }}>Título</label>
                                     <input
                                         type="text"
                                         value={newMedia.title}
                                         onChange={(e) => setNewMedia({ ...newMedia, title: e.target.value })}
-                                        placeholder="Nombre del contenido..."
+                                        placeholder="Título del contenido..."
                                         style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }}
+                                        required
                                     />
                                 </div>
+
+                                {/* Platform */}
                                 <div style={{ width: '150px' }}>
                                     <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: '#94a3b8' }}>Plataforma</label>
                                     <select
@@ -422,60 +669,90 @@ export function AdminPanel() {
                                         <option value="message">Mensaje del Señor</option>
                                     </select>
                                 </div>
-                                <div style={{ flex: '2', minWidth: '300px' }}>
-                                    <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: '#94a3b8' }}>URL</label>
-                                    <input
-                                        type="url"
-                                        value={newMedia.url}
-                                        onChange={(e) => setNewMedia({ ...newMedia, url: e.target.value })}
-                                        placeholder={newMedia.type === 'message' ? 'https://...' : (newMedia.type === 'youtube' ? 'https://youtube.com/...' : 'https://open.spotify.com/...')}
-                                        style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #334155', color: 'white' }}
-                                    />
-                                </div>
-                                <div style={{ display: 'flex', marginBottom: '10px', flexDirection: 'column', alignItems: 'flex-start' }}>
-                                    <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', gap: '8px', color: '#fcd34d', fontWeight: 'bold' }}>
+
+                                {/* TAGS (Only for Database Mode) */}
+                                {activeUploadMode === 'database' && (
+                                    <div style={{ flex: '100%', marginTop: '0.5rem' }}>
+                                        <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.85rem', color: '#3b82f6', fontWeight: 'bold' }}>
+                                            Etiquetas / Palabras Clave (Separadas por comas)
+                                        </label>
                                         <input
-                                            type="checkbox"
-                                            checked={newMedia.is_premiere}
-                                            onChange={(e) => setNewMedia({ ...newMedia, is_premiere: e.target.checked })}
-                                            style={{ width: '20px', height: '20px', accentColor: '#fcd34d' }}
+                                            type="text"
+                                            value={newMedia.tags}
+                                            onChange={(e) => setNewMedia({ ...newMedia, tags: e.target.value })}
+                                            placeholder="Ej: génesis, creación, amor, juan 3:16"
+                                            style={{ width: '100%', padding: '0.75rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #3b82f6', color: 'white' }}
+                                            required
                                         />
-                                        ¡Es Estreno!
-                                    </label>
-                                    {newMedia.is_premiere && (
-                                        <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                                            <label style={{ color: '#94a3b8', fontSize: '12px' }}>
-                                                Portada (JPG/PNG, máx 2MB, recomendado: 600x800px)
-                                            </label>
+                                        <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '4px' }}>
+                                            * El sistema usará estas etiquetas para mostrar el video cuando coincida con el versículo.
+                                        </p>
+                                    </div>
+                                )}
+
+                                {/* PREMIERE (Only for Manual Mode) */}
+                                {activeUploadMode === 'manual' && (
+                                    <div style={{ display: 'flex', marginBottom: '10px', flexDirection: 'column', alignItems: 'flex-start' }}>
+                                        <label style={{ display: 'flex', alignItems: 'center', cursor: 'pointer', gap: '8px', color: '#fcd34d', fontWeight: 'bold' }}>
                                             <input
-                                                type="file"
-                                                accept="image/jpeg,image/png"
-                                                onChange={(e) => handleCoverUpload(e.target.files[0])}
-                                                disabled={uploadingCover}
-                                                style={{ padding: '0.5rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #fcd34d', color: '#fcd34d' }}
+                                                type="checkbox"
+                                                checked={newMedia.is_premiere}
+                                                onChange={(e) => setNewMedia({ ...newMedia, is_premiere: e.target.checked })}
+                                                style={{ width: '20px', height: '20px', accentColor: '#fcd34d' }}
                                             />
-                                            {uploadingCover && <span style={{ color: '#fcd34d' }}>Subiendo...</span>}
-                                            {newMedia.cover_image && (
-                                                <div style={{ position: 'relative', width: '120px' }}>
-                                                    <img
-                                                        src={newMedia.cover_image}
-                                                        alt="Preview"
-                                                        style={{ width: '120px', height: '160px', objectFit: 'cover', borderRadius: '8px', border: '2px solid #fcd34d' }}
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setNewMedia(prev => ({ ...prev, cover_image: '' }))}
-                                                        style={{ position: 'absolute', top: '-8px', right: '-8px', background: '#ef4444', border: 'none', borderRadius: '50%', width: '24px', height: '24px', cursor: 'pointer', color: 'white', fontWeight: 'bold' }}
-                                                    >
-                                                        &times;
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                                <button type="submit" style={{ background: '#fcd34d', color: '#0f172a', padding: '0.75rem 2rem', borderRadius: '8px', fontWeight: 'bold', border: 'none', cursor: 'pointer', height: '44px' }}>
-                                    ENVIAR
+                                            ¡Es Estreno!
+                                        </label>
+                                        {newMedia.is_premiere && (
+                                            <div style={{ marginTop: '0.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                                <label style={{ color: '#94a3b8', fontSize: '12px' }}>
+                                                    Duración del Estreno
+                                                </label>
+                                                <select
+                                                    onChange={(e) => setNewMedia({ ...newMedia, duration_days: e.target.value })}
+                                                    style={{ padding: '0.5rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #fcd34d', color: 'white' }}
+                                                >
+                                                    <option value="5">5 Días</option>
+                                                    <option value="7">7 Días</option>
+                                                </select>
+
+                                                <label style={{ color: '#94a3b8', fontSize: '12px' }}>
+                                                    Portada (JPG/PNG, máx 2MB, recomendado: 600x800px)
+                                                </label>
+                                                <input
+                                                    type="file"
+                                                    accept="image/jpeg,image/png"
+                                                    onChange={(e) => handleCoverUpload(e.target.files[0])}
+                                                    disabled={uploadingCover}
+                                                    style={{ padding: '0.5rem', borderRadius: '8px', background: '#0f172a', border: '1px solid #fcd34d', color: '#fcd34d' }}
+                                                />
+                                                {uploadingCover && <span style={{ color: '#fcd34d' }}>Subiendo...</span>}
+                                                {newMedia.cover_image && (
+                                                    <div style={{ position: 'relative', width: '120px' }}>
+                                                        <img
+                                                            src={newMedia.cover_image}
+                                                            alt="Preview"
+                                                            style={{ width: '120px', height: '160px', objectFit: 'cover', borderRadius: '8px', border: '2px solid #fcd34d' }}
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setNewMedia(prev => ({ ...prev, cover_image: '' }))}
+                                                            style={{ position: 'absolute', top: '-8px', right: '-8px', background: '#ef4444', border: 'none', borderRadius: '50%', width: '24px', height: '24px', cursor: 'pointer', color: 'white', fontWeight: 'bold' }}
+                                                        >
+                                                            &times;
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                <button type="submit" style={{
+                                    background: activeUploadMode === 'manual' ? '#fcd34d' : '#3b82f6',
+                                    color: activeUploadMode === 'manual' ? '#0f172a' : 'white',
+                                    padding: '0.75rem 2rem', borderRadius: '8px', fontWeight: 'bold', border: 'none', cursor: 'pointer', height: '44px', marginLeft: 'auto'
+                                }}>
+                                    {activeUploadMode === 'manual' ? 'PUBLICAR AHORA' : 'GUARDAR EN BASE DE DATOS'}
                                 </button>
                             </form>
                         </div>
@@ -582,6 +859,8 @@ export function AdminPanel() {
                     renderUsersView()
                 ) : activeView === 'ads' ? (
                     renderAdsView()
+                ) : activeView === 'channels_news' ? (
+                    renderChannelsNewsView()
                 ) : (
                     <div>Configuración (Próximamente)</div>
                 )}

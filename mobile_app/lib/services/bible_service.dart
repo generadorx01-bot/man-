@@ -81,7 +81,7 @@ class BibleService {
         end = int.parse(parts[1]);
       } else {
         start = int.parse(verseParams);
-        end = start;
+        end = allVerses.last['verse'] as int; // Show from N to end of chapter
       }
 
       return allVerses.where((v) {

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode, kIsWeb;
 import 'package:confetti/confetti.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'dart:math';
 import 'player_screen.dart';
@@ -32,11 +32,8 @@ class _PremiereCardScreenState extends State<PremiereCardScreen>
   late Animation<double> _flipAnimation;
   bool _showFront = true;
 
-  // Ad
-  final String _adUnitId = kReleaseMode
-      ? 'ca-app-pub-3291559024809087/6535940295'
-      : 'ca-app-pub-3940256099942544/5224354917';
-  RewardedAd? _rewardedAd;
+  // Unity Ads Placement ID
+  final String _adPlacementId = 'Rewarded_Android';
   bool _isAdLoaded = false;
 
   @override
@@ -65,64 +62,72 @@ class _PremiereCardScreenState extends State<PremiereCardScreen>
     });
 
     if (!kIsWeb) {
-      _loadRewardedAd();
+      _loadAd();
+      // Auto-enable play after 3s if ad fails to load
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted && !_isAdLoaded) {
+          setState(() => _isAdLoaded = true);
+        }
+      });
     } else {
-      // On web, AdMob is not available, skip ad
+      // On web, Ads not available, skip ad
       setState(() => _isAdLoaded = true);
     }
   }
 
-  void _loadRewardedAd() {
-    RewardedAd.load(
-      adUnitId: _adUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          debugPrint('✅ Premiere RewardedAd loaded.');
-          setState(() {
-            _rewardedAd = ad;
-            _isAdLoaded = true;
-          });
-        },
-        onAdFailedToLoad: (LoadAdError error) {
-          debugPrint('❌ Premiere RewardedAd failed: $error');
-          setState(() => _isAdLoaded = false);
-        },
-      ),
+  void _loadAd() {
+    UnityAds.load(
+      placementId: _adPlacementId,
+      onComplete: (placementId) {
+        debugPrint('✅ Unity Ad Loaded: $placementId');
+        setState(() {
+          _isAdLoaded = true;
+        });
+      },
+      onFailed: (placementId, error, message) {
+        debugPrint('❌ Unity Ad Failed: $placementId $error $message');
+        setState(() => _isAdLoaded = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error Carga Anuncio: $error - $message'),
+              backgroundColor: Colors.redAccent,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+      },
     );
   }
 
   void _onPlayPressed() {
-    if (_rewardedAd != null) {
+    if (!kIsWeb) {
       _showAdThenPlay();
     } else {
-      // Ad not loaded, play directly
       _navigateToContent();
     }
   }
 
   void _showAdThenPlay() {
-    _rewardedAd!.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (RewardedAd ad) {
-        ad.dispose();
-      },
-      onAdFailedToShowFullScreenContent: (RewardedAd ad, AdError error) {
-        ad.dispose();
+    UnityAds.showVideoAd(
+      placementId: _adPlacementId,
+      onComplete: (placementId) {
+        debugPrint('🎁 Video Ad Complete: $placementId');
         _navigateToContent();
       },
-    );
-
-    _rewardedAd!.setImmersiveMode(true);
-    _rewardedAd!.show(
-      onUserEarnedReward: (AdWithoutView ad, RewardItem reward) {
-        debugPrint('🎁 Premiere reward earned');
+      onFailed: (placementId, error, message) {
+        debugPrint('❌ Video Ad Failed: $placementId $error $message');
+        _navigateToContent();
+      },
+      onSkipped: (placementId) {
+        debugPrint('⏩ Video Ad Skipped: $placementId');
         _navigateToContent();
       },
     );
   }
 
   void _navigateToContent() {
-    if (widget.type == 'youtube') {
+    if (widget.type == 'youtube' || widget.type == 'message') {
       // Play inside the app
       Navigator.pushReplacement(
         context,
@@ -145,7 +150,6 @@ class _PremiereCardScreenState extends State<PremiereCardScreen>
   void dispose() {
     _confettiController.dispose();
     _flipController.dispose();
-    _rewardedAd?.dispose();
     super.dispose();
   }
 

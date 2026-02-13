@@ -1,10 +1,10 @@
-const express = require('express');
-const { Pool } = require('pg'); // PostgreSQL Driver
+﻿const express = require('express');
 const cors = require('cors');
 const bodyParser = require('body-parser');
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
+const contentRoutes = require('./routes/content');
 
 const app = express();
 const PORT = 3001; // Changed to avoid conflict with User's other project
@@ -38,7 +38,7 @@ const fileFilter = (req, file, cb) => {
     if (allowedTypes.includes(file.mimetype)) {
         cb(null, true);
     } else {
-        cb(new Error('Solo se permiten imágenes JPG y PNG'), false);
+        cb(new Error('Solo se permiten imÃ¡genes JPG y PNG'), false);
     }
 };
 
@@ -67,18 +67,18 @@ const BIBLE_FILE = path.join(__dirname, 'data', 'rvr1960.json');
 
 // Canonical book order with IDs
 const BOOK_ORDER = [
-    'Génesis', 'Éxodo', 'Levítico', 'Números', 'Deuteronomio',
-    'Josué', 'Jueces', 'Rut', '1 Samuel', '2 Samuel',
-    '1 Reyes', '2 Reyes', '1 Crónicas', '2 Crónicas', 'Esdras',
-    'Nehemías', 'Ester', 'Job', 'Salmos', 'Proverbios',
-    'Eclesiastés', 'Cantares', 'Isaías', 'Jeremías', 'Lamentaciones',
-    'Ezequiel', 'Daniel', 'Oseas', 'Joel', 'Amós',
-    'Abdías', 'Jonás', 'Miqueas', 'Nahúm', 'Habacuc',
-    'Sofonías', 'Hageo', 'Zacarías', 'Malaquías',
+    'GÃ©nesis', 'Ã‰xodo', 'LevÃ­tico', 'NÃºmeros', 'Deuteronomio',
+    'JosuÃ©', 'Jueces', 'Rut', '1 Samuel', '2 Samuel',
+    '1 Reyes', '2 Reyes', '1 CrÃ³nicas', '2 CrÃ³nicas', 'Esdras',
+    'NehemÃ­as', 'Ester', 'Job', 'Salmos', 'Proverbios',
+    'EclesiastÃ©s', 'Cantares', 'IsaÃ­as', 'JeremÃ­as', 'Lamentaciones',
+    'Ezequiel', 'Daniel', 'Oseas', 'Joel', 'AmÃ³s',
+    'AbdÃ­as', 'JonÃ¡s', 'Miqueas', 'NahÃºm', 'Habacuc',
+    'SofonÃ­as', 'Hageo', 'ZacarÃ­as', 'MalaquÃ­as',
     'S. Mateo', 'S. Marcos', 'S. Lucas', 'S.Juan', 'Hechos',
-    'Romanos', '1 Corintios', '2 Corintios', 'Gálatas', 'Efesios',
+    'Romanos', '1 Corintios', '2 Corintios', 'GÃ¡latas', 'Efesios',
     'Filipenses', 'Colosenses', '1 Tesalonicenses', '2 Tesalonicenses',
-    '1 Timoteo', '2 Timoteo', 'Tito', 'Filemón', 'Hebreos',
+    '1 Timoteo', '2 Timoteo', 'Tito', 'FilemÃ³n', 'Hebreos',
     'Santiago', '1 Pedro', '2 Pedro', '1 Juan', '2 Juan', '3 Juan',
     'Judas', 'Apocalipsis'
 ];
@@ -112,105 +112,17 @@ function loadBible() {
 }
 loadBible();
 
-// --- POSTGRESQL CONNECTION ---
-// EDITAR AQUI TUS CREDENCIALES DE PGADMIN
-const pool = new Pool({
-    user: 'postgres',       // Usuario por defecto de Postgres
-    host: 'localhost',      // Tu PC
-    database: 'mana',       // <--- TIENES QUE CREAR ESTA DB EN PGADMIN
-    password: 'cine1989',      // <--- PON TU CONTRASEÑA DE POSTGRES AQUI
-    port: 5432,             // Puerto por defecto
-});
+// --- DATABASE (Drizzle ORM) ---
+// Auto-migrates tables + seeds on startup — zero manual steps for Dokploy
+const { db, pool, schema } = require('./db');
+const { runMigrations } = require('./db/migrate');
 
-// Test Connection & Auto-Create Table
-pool.connect((err, client, release) => {
-    if (err) {
-        return console.error('Error connecting to PostgreSQL:', err.message);
-    }
-    console.log('Connected to PostgreSQL (Localhost).');
-
-    // Create Table if not exists
-    // Content Table
-    const createTableQuery = `
-            CREATE TABLE IF NOT EXISTS content (
-                id SERIAL PRIMARY KEY,
-                title TEXT NOT NULL,
-                type TEXT DEFAULT 'youtube',
-                url TEXT NOT NULL,
-                is_premiere BOOLEAN DEFAULT FALSE,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            );
-        `;
-
-    client.query(createTableQuery, (err, result) => {
-        if (err) {
-            release();
-            return console.error('Error creating table:', err.message);
-        }
-
-        // Migration: Ensure is_premiere exists
-        client.query("ALTER TABLE content ADD COLUMN IF NOT EXISTS is_premiere BOOLEAN DEFAULT FALSE;", (err) => {
-            if (err) console.error("Migration error:", err.message);
-        });
-
-        // Migration: Ensure cover_image exists
-        client.query("ALTER TABLE content ADD COLUMN IF NOT EXISTS cover_image TEXT;", (err) => {
-            if (err) console.error("Migration cover error:", err.message);
-        });
-
-        console.log('Table "content" is ready.');
-
-        // Create Users Table
-        const createUsersCtx = `
-                CREATE TABLE IF NOT EXISTS users (
-                    id SERIAL PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    email TEXT UNIQUE NOT NULL,
-                    password TEXT NOT NULL,
-                    role TEXT DEFAULT 'user',
-                    avatar TEXT,
-                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-            `;
-        client.query(createUsersCtx, (err, res) => {
-            if (err) {
-                console.error('Error creating users table:', err.message);
-            } else {
-                console.log('Table "users" is ready.');
-            }
-
-            // Migration: Ensure avatar exists
-            client.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar TEXT;", (err) => {
-                if (err) console.error("Migration users error:", err.message);
-            });
-
-            // Create User Ads Table (AFTER users table exists)
-            const createUserAdsCtx = `
-                    CREATE TABLE IF NOT EXISTS user_ads (
-                        id SERIAL PRIMARY KEY,
-                        user_id INTEGER REFERENCES users(id),
-                        flyer_url TEXT NOT NULL,
-                        media_type TEXT CHECK (media_type IN ('url', 'video')),
-                        media_url TEXT,
-                        status TEXT DEFAULT 'pending',
-                        payment_id TEXT,
-                        paid_at TIMESTAMP,
-                        approved_at TIMESTAMP,
-                        expires_at TIMESTAMP,
-                        rejection_reason TEXT,
-                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                    );
-                `;
-            client.query(createUserAdsCtx, (err, res) => {
-                release(); // Release connection AFTER all queries
-                if (err) {
-                    console.error('Error creating user_ads table:', err.message);
-                } else {
-                    console.log('Table "user_ads" is ready.');
-                }
-            });
-        });
-    });
+// Run migrations then log connection
+runMigrations().then(() => {
+    console.log('Database initialized successfully.');
+}).catch(err => {
+    console.error('FATAL: Database initialization failed:', err.message);
+    process.exit(1);
 });
 
 
@@ -219,7 +131,7 @@ pool.connect((err, client, release) => {
 // 0. Upload Cover Image
 app.post('/api/upload', upload.single('cover'), (req, res) => {
     if (!req.file) {
-        return res.status(400).json({ error: 'No se subió ningún archivo' });
+        return res.status(400).json({ error: 'No se subiÃ³ ningÃºn archivo' });
     }
 
     // Return the URL to access the uploaded image
@@ -529,7 +441,7 @@ const adUpload = multer({
             if (allowedTypes.includes(file.mimetype)) {
                 cb(null, true);
             } else {
-                cb(new Error('Solo se permiten imágenes JPG y PNG para flyer'), false);
+                cb(new Error('Solo se permiten imÃ¡genes JPG y PNG para flyer'), false);
             }
         } else if (file.fieldname === 'video') {
             const allowedTypes = ['video/mp4', 'video/mpeg', 'video/quicktime'];
@@ -561,7 +473,7 @@ app.post('/api/user-ads', adUpload.fields([{ name: 'flyer', maxCount: 1 }, { nam
         console.log('- is_mock_payment:', is_mock_payment);
 
         if (!req.files || !req.files.flyer) {
-            console.log('❌ No flyer uploaded');
+            console.log('âŒ No flyer uploaded');
             return res.status(400).json({ error: 'Flyer is required' });
         }
 
@@ -606,7 +518,7 @@ app.post('/api/user-ads', adUpload.fields([{ name: 'flyer', maxCount: 1 }, { nam
             'pending'
         ]);
 
-        console.log('✅ Ad created successfully:', result.rows[0].id);
+        console.log('âœ… Ad created successfully:', result.rows[0].id);
         res.json({ message: 'Ad created successfully', data: result.rows[0] });
     } catch (err) {
         console.error('Create ad error:', err);
@@ -694,6 +606,13 @@ app.put('/api/user-ads/:id/reject', async (req, res) => {
         res.status(500).json({ error: err.message });
     }
 });
+
+// --- CONTENT API ---
+app.use('/api/content', contentRoutes(pool, upload, bibleBooks));
+
+// --- CHANNELS & NEWS API ---
+const channelsNewsRoutes = require('./routes/channels_news');
+app.use('/api', channelsNewsRoutes(pool, upload));
 
 // Start Server
 app.listen(PORT, '0.0.0.0', () => {

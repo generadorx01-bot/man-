@@ -9,7 +9,9 @@ module.exports = (pool, upload) => {
 
     // 1. Create a new Ad (User)
     router.post('/', upload.fields([{ name: 'flyer', maxCount: 1 }, { name: 'video', maxCount: 1 }]), async (req, res) => {
+        // ... existing user logic ...
         const { user_id, media_type, media_url, is_mock_payment } = req.body;
+        // ... (keep existing implementation)
         const flyerFiles = req.files['flyer'];
         const videoFiles = req.files['video'];
 
@@ -22,13 +24,12 @@ module.exports = (pool, upload) => {
         // Handle Video Upload if applicable
         let finalMediaUrl = media_url;
         if (media_type === 'video' && videoFiles && videoFiles.length > 0) {
-            finalMediaUrl = `/covers/${videoFiles[0].filename}`; // Storing videos in covers for simplicity, ideally separate
+            finalMediaUrl = `/videos/${videoFiles[0].filename}`;
         }
 
         try {
             // MOCK PAYMENT LOGIC (Simulated)
-            // In production, this would happen AFTER payment confirmation webhook
-            const status = 'pending'; // Always pending approval
+            const status = 'pending';
             const paymentId = is_mock_payment ? `MOCK_TX_${Date.now()}` : null;
             const paidAt = is_mock_payment ? new Date() : null;
 
@@ -48,6 +49,41 @@ module.exports = (pool, upload) => {
 
         } catch (err) {
             console.error(err);
+            res.status(500).json({ error: err.message });
+        }
+    });
+
+    // 1.5 Create Ad (Admin - Auto Approved)
+    router.post('/admin', upload.fields([{ name: 'flyer', maxCount: 1 }, { name: 'video', maxCount: 1 }]), async (req, res) => {
+        const { media_type, media_url } = req.body;
+        const flyerFiles = req.files['flyer'];
+        const videoFiles = req.files['video'];
+
+        if (!flyerFiles || flyerFiles.length === 0) {
+            return res.status(400).json({ error: 'El flyer es obligatorio' });
+        }
+
+        const flyerUrl = `/covers/${flyerFiles[0].filename}`;
+        let finalMediaUrl = media_url;
+        if (media_type === 'video' && videoFiles && videoFiles.length > 0) {
+            finalMediaUrl = `/videos/${videoFiles[0].filename}`;
+        }
+
+        try {
+            const status = 'approved';
+            const approvedAt = new Date();
+            const expiresAt = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000); // 5 days default
+
+            const query = `
+                INSERT INTO user_ads (user_id, flyer_url, media_type, media_url, status, approved_at, expires_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                RETURNING *
+            `;
+            const values = [null, flyerUrl, media_type, finalMediaUrl, status, approvedAt, expiresAt];
+
+            const result = await pool.query(query, values);
+            res.json({ message: 'Anuncio de Admin creado y aprobado.', data: result.rows[0] });
+        } catch (err) {
             res.status(500).json({ error: err.message });
         }
     });

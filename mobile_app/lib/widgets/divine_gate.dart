@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode, kIsWeb;
-import 'package:o3d/o3d.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+// import 'package:o3d/o3d.dart'; // Removed 3D widget for native particles
+import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 import 'dart:math';
 
 /// Standalone 3D gate screen.
@@ -22,171 +23,211 @@ class DivineGateScreen extends StatefulWidget {
 }
 
 class _DivineGateScreenState extends State<DivineGateScreen> {
-  // Real Ad Unit ID: ca-app-pub-3291559024809087/6535940295
-  // Test ID: ca-app-pub-3940256099942544/5224354917
-  final String _adUnitId = kReleaseMode
-      ? 'ca-app-pub-3291559024809087/6535940295'
-      : 'ca-app-pub-3940256099942544/5224354917';
-
-  RewardedAd? _rewardedAd;
+  // Unity Ads Placement ID
+  final String _adPlacementId = 'Rewarded_Android';
   bool _isAdLoaded = false;
-  O3DController controller = O3DController();
+  // O3DController controller = O3DController(); // Removed
 
   // 10 Divine 3D Models
-  static final List<Map<String, String>> _allModels = [
+  // Divine Messages
+  // Divine Messages with specific Icons
+  static final List<Map<String, dynamic>> _allMessages = [
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Box/glTF-Binary/Box.glb',
       'name': 'Cofre de Tesoros',
-      'prophecy': 'Haced tesoros en el cielo. (Mateo 6:20)'
+      'prophecy': 'Haced tesoros en el cielo. (Mateo 6:20)',
+      'icon': LucideIcons.gem,
+      'file': 'cofre.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Lantern/glTF-Binary/Lantern.glb',
       'name': 'Lámpara de Fe',
-      'prophecy': 'Lámpara es a mis pies tu palabra. (Salmos 119:105)'
+      'prophecy': 'Lámpara es a mis pies tu palabra. (Salmos 119:105)',
+      'icon': LucideIcons.lamp,
+      'file': 'lampara.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Duck/glTF-Binary/Duck.glb',
       'name': 'Creación Divina',
-      'prophecy': 'Y vio Dios que era bueno. (Génesis 1:25)'
+      'prophecy': 'Y vio Dios que era bueno. (Génesis 1:25)',
+      'icon': LucideIcons.globe,
+      'file': 'creacion.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/DamagedHelmet/glTF-Binary/DamagedHelmet.glb',
       'name': 'Yelmo de Salvación',
-      'prophecy': 'Y tomad el yelmo de la salvación. (Efesios 6:17)'
+      'prophecy': 'Y tomad el yelmo de la salvación. (Efesios 6:17)',
+      'icon': LucideIcons.shield,
+      'file': 'yelmo.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Avocado/glTF-Binary/Avocado.glb',
       'name': 'Fruto del Espíritu',
-      'prophecy': 'Mas el fruto del Espíritu es amor. (Gálatas 5:22)'
+      'prophecy': 'Mas el fruto del Espíritu es amor. (Gálatas 5:22)',
+      'icon': LucideIcons.sprout,
+      'file': 'fruto.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/BoomBox/glTF-Binary/BoomBox.glb',
       'name': 'Alabanza Sonora',
-      'prophecy': 'Cantad alegres a Dios. (Salmos 81:1)'
+      'prophecy': 'Cantad alegres a Dios. (Salmos 81:1)',
+      'icon': LucideIcons.music,
+      'file': 'alabanza.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/CesiumMan/glTF-Binary/CesiumMan.glb',
       'name': 'El Caminante',
-      'prophecy': 'Enoc caminó con Dios. (Génesis 5:24)'
+      'prophecy': 'Enoc caminó con Dios. (Génesis 5:24)',
+      'icon': LucideIcons.footprints,
+      'file': 'caminante.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Corset/glTF-Binary/Corset.glb',
       'name': 'Vestiduras Santas',
-      'prophecy': 'Vestíos de toda la armadura de Dios. (Efesios 6:11)'
+      'prophecy': 'Vestíos de toda la armadura de Dios. (Efesios 6:11)',
+      'icon': LucideIcons.shirt,
+      'file': 'vestiduras.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/WaterBottle/glTF-Binary/WaterBottle.glb',
       'name': 'Agua de Vida',
-      'prophecy': 'El que bebiere del agua que yo le daré. (Juan 4:14)'
+      'prophecy': 'El que bebiere del agua que yo le daré. (Juan 4:14)',
+      'icon': LucideIcons.droplets,
+      'file': 'agua.png'
     },
     {
-      'src':
-          'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/MetalRoughSpheres/glTF-Binary/MetalRoughSpheres.glb',
       'name': 'Perlas de Gran Precio',
       'prophecy':
-          'El reino de los cielos es semejante a una perla. (Mateo 13:46)'
+          'El reino de los cielos es semejante a una perla. (Mateo 13:46)',
+      'icon': LucideIcons.circleDot,
+      'file': 'perla.png'
     },
   ];
 
-  late Map<String, String> _currentModel;
+  late Map<String, dynamic> _currentModel;
 
   @override
   void initState() {
     super.initState();
-    _currentModel = _allModels[Random().nextInt(_allModels.length)];
+    super.initState();
+    _currentModel = _allMessages[Random().nextInt(_allMessages.length)];
     if (!kIsWeb) {
-      _loadRewardedAd();
+      _loadAd();
+      // Auto-enable after 3s if ad fails to load
+      Future.delayed(const Duration(seconds: 3), () {
+        if (mounted && !_isAdLoaded) {
+          setState(() => _isAdLoaded = true);
+        }
+      });
     } else {
-      // On web, AdMob is not available, skip ad
+      // On web, Ads not available, skip ad
       setState(() => _isAdLoaded = true);
     }
   }
 
-  void _loadRewardedAd() {
-    RewardedAd.load(
-      adUnitId: _adUnitId,
-      request: const AdRequest(),
-      rewardedAdLoadCallback: RewardedAdLoadCallback(
-        onAdLoaded: (ad) {
-          debugPrint('✅ RewardedAd loaded.');
-          setState(() {
-            _rewardedAd = ad;
-            _isAdLoaded = true;
-          });
-        },
-        onAdFailedToLoad: (LoadAdError error) {
-          debugPrint('❌ RewardedAd failed to load: $error');
-          setState(() => _isAdLoaded = false);
-        },
-      ),
+  void _loadAd() {
+    UnityAds.load(
+      placementId: _adPlacementId,
+      onComplete: (placementId) {
+        debugPrint('✅ Unity Ad Loaded: $placementId');
+        setState(() {
+          _isAdLoaded = true;
+        });
+      },
+      onFailed: (placementId, error, message) {
+        debugPrint('❌ Unity Ad Failed: $placementId $error $message');
+        setState(() => _isAdLoaded = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Error Carga Anuncio: $error - $message'),
+              backgroundColor: Colors.redAccent,
+              duration: const Duration(seconds: 4),
+            ),
+          );
+        }
+      },
     );
   }
 
   void _showAdAndUnlock() {
-    if (_rewardedAd == null) {
-      debugPrint('Warning: Ad not loaded. Unlocking directly.');
-      _unlock();
-      return;
-    }
-
-    _rewardedAd!.fullScreenContentCallback = FullScreenContentCallback(
-      onAdDismissedFullScreenContent: (RewardedAd ad) {
-        ad.dispose();
-      },
-      onAdFailedToShowFullScreenContent: (RewardedAd ad, AdError error) {
-        debugPrint('Ad failed to show: $error');
-        ad.dispose();
+    UnityAds.showVideoAd(
+      placementId: _adPlacementId,
+      onComplete: (placementId) {
+        debugPrint('🎁 Video Ad Complete: $placementId');
         _unlock();
       },
-    );
-
-    _rewardedAd!.setImmersiveMode(true);
-    _rewardedAd!.show(
-      onUserEarnedReward: (AdWithoutView ad, RewardItem reward) {
-        debugPrint('🎁 Reward earned: ${reward.amount} ${reward.type}');
+      onFailed: (placementId, error, message) {
+        debugPrint('❌ Video Ad Failed: $placementId $error $message');
+        _unlock(); // Unlock anyway on error
+      },
+      onSkipped: (placementId) {
+        debugPrint('⏩ Video Ad Skipped: $placementId');
         _unlock();
       },
     );
   }
 
-  /// Fallback for web where O3D doesn't render
-  Widget _buildWebFallback() {
-    final icons = [
-      Icons.diamond_outlined,
-      Icons.auto_awesome,
-      Icons.church_outlined,
-      Icons.water_drop_outlined,
-      Icons.local_fire_department_outlined,
-      Icons.shield_outlined,
-      Icons.brightness_7_outlined,
-      Icons.flare_outlined,
-      Icons.star_outline_rounded,
-      Icons.landscape_outlined,
-    ];
-    final icon = icons[Random().nextInt(icons.length)];
-
+  /// New Divine Visuals (Particles/Light) replacing 3D objects
+  Widget _buildDivineVisuals() {
     return Center(
-      child: Icon(
-        icon,
-        size: 180,
-        color: const Color(0xFFFCD34D),
-      )
-          .animate(onPlay: (c) => c.repeat(reverse: true))
-          .scale(
-              begin: const Offset(0.85, 0.85),
-              end: const Offset(1.15, 1.15),
-              duration: 2000.ms,
-              curve: Curves.easeInOut)
-          .shimmer(duration: 2500.ms, color: Colors.white.withOpacity(0.5)),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // 1. Core Glow (Pulsing)
+          Container(
+            width: 150,
+            height: 150,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                    color: const Color(0xFFFCD34D).withOpacity(0.6),
+                    blurRadius: 60,
+                    spreadRadius: 20),
+                BoxShadow(
+                    color: Colors.white.withOpacity(0.4),
+                    blurRadius: 30,
+                    spreadRadius: 5),
+              ],
+            ),
+          ).animate(onPlay: (c) => c.repeat(reverse: true)).scale(
+              begin: const Offset(0.9, 0.9),
+              end: const Offset(1.1, 1.1),
+              duration: 2000.ms),
+
+          // 2. Rotating Light Rays (Subtle - using Lucide Sun)
+          Icon(LucideIcons.sun,
+                  size: 300, color: const Color(0xFFFCD34D).withOpacity(0.08))
+              .animate(onPlay: (c) => c.repeat())
+              .rotate(duration: 20000.ms),
+
+          Icon(LucideIcons.sparkles,
+                  size: 220, color: const Color(0xFFFCD34D).withOpacity(0.15))
+              .animate(onPlay: (c) => c.repeat())
+              .rotate(duration: 15000.ms, begin: 0, end: -1),
+
+          // 3. Central Emblem (Dynamic Image or Icon - MAIN FOCAL POINT)
+          Image.asset(
+            'assets/divine_icons/${_currentModel['file']}',
+            width: 160,
+            height: 160,
+            fit: BoxFit.contain,
+            errorBuilder: (context, error, stackTrace) {
+              // Fallback to Icon if image file is missing
+              return Icon(
+                _currentModel['icon'] as IconData,
+                size: 140, // Increased size
+                color: Colors.white,
+                shadows: [
+                  BoxShadow(
+                    color: const Color(0xFFFCD34D).withOpacity(0.8),
+                    blurRadius: 20,
+                    spreadRadius: 5,
+                  ),
+                ],
+              );
+            },
+          )
+              .animate(onPlay: (c) => c.repeat(reverse: true))
+              .shimmer(duration: 3000.ms, color: const Color(0xFFFCD34D))
+              .scale(
+                  begin: const Offset(1.0, 1.0),
+                  end: const Offset(1.05, 1.05),
+                  duration: 2000.ms),
+        ],
+      ),
     );
   }
 
@@ -200,7 +241,6 @@ class _DivineGateScreenState extends State<DivineGateScreen> {
 
   @override
   void dispose() {
-    _rewardedAd?.dispose();
     super.dispose();
   }
 
@@ -261,14 +301,8 @@ class _DivineGateScreenState extends State<DivineGateScreen> {
               height: 350,
               width: double.infinity,
               child: kIsWeb
-                  ? _buildWebFallback()
-                  : O3D(
-                      controller: controller,
-                      src: _currentModel['src']!,
-                      autoPlay: true,
-                      autoRotate: true,
-                      cameraControls: true,
-                    ),
+                  ? _buildDivineVisuals()
+                  : _buildDivineVisuals(), // Use divine visuals everywhere, replaced 3D
             ),
           ),
 
@@ -318,7 +352,7 @@ class _DivineGateScreenState extends State<DivineGateScreen> {
 
                 // Instruction
                 Text(
-                  "Toca para recibir el mensaje",
+                  "Ver anuncio para desbloquear",
                   style: GoogleFonts.inter(
                     color: Colors.white54,
                     fontSize: 14,

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:flutter_animate/flutter_animate.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
 import '../services/bible_service.dart';
+import '../services/auth_service.dart';
 import '../widgets/flashy_icon.dart';
 
 class BibleScreen extends StatefulWidget {
@@ -12,38 +16,45 @@ class BibleScreen extends StatefulWidget {
 
 class _BibleScreenState extends State<BibleScreen> {
   final BibleService _bibleService = BibleService();
+  final AuthService _authService = AuthService();
 
   // Data State
   List<Map<String, dynamic>> _books = [];
   Map<String, dynamic>? _selectedBook;
   int? _selectedChapter;
-  String? _verseParams; // Now a string to support "7-10"
+  String? _verseParams;
   List<Map<String, dynamic>> _verses = [];
   bool _isLoading = false;
   bool _showReader = false;
   String? _errorMessage;
 
+  // Favorites
+  List<Map<String, dynamic>> _favorites = [];
+  String? _userId;
+  bool _isFavorited = false;
+
   // Controllers
   final TextEditingController _verseController = TextEditingController();
+  final TextEditingController _bookController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadBooks();
+    _loadUserAndFavorites();
   }
 
   @override
   void dispose() {
     _verseController.dispose();
+    _bookController.dispose();
     super.dispose();
   }
 
   /// Normalizes text for accent-insensitive comparison
-  /// Converts to lowercase and removes diacritics (accents)
   String _normalizeText(String input) {
     const withAccents = 'áàâãäéèêëíìîïóòôõöúùûüñç';
     const withoutAccents = 'aaaaaeeeeiiiiooooouuuunc';
-
     String result = input.toLowerCase();
     for (int i = 0; i < withAccents.length; i++) {
       result = result.replaceAll(withAccents[i], withoutAccents[i]);
@@ -63,6 +74,97 @@ class _BibleScreenState extends State<BibleScreen> {
     });
   }
 
+  // --- FAVORITES LOGIC (per-user) ---
+  Future<void> _loadUserAndFavorites() async {
+    final user = await _authService.getUserSession();
+    if (user != null) {
+      _userId = user['id']?.toString() ?? user['email']?.toString();
+    }
+    _userId ??= 'default';
+    await _loadFavorites();
+  }
+
+  String get _favKey => 'bible_favs_$_userId';
+
+  Future<void> _loadFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_favKey);
+    if (raw != null) {
+      setState(() {
+        _favorites = List<Map<String, dynamic>>.from(
+            jsonDecode(raw).map((e) => Map<String, dynamic>.from(e)));
+      });
+    }
+  }
+
+  Future<void> _saveFavorites() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_favKey, jsonEncode(_favorites));
+  }
+
+  void _toggleFavorite() {
+    if (_selectedBook == null || _selectedChapter == null) return;
+
+    final fav = {
+      'bookName': _selectedBook!['name'],
+      'bookId': _selectedBook!['id'],
+      'chapter': _selectedChapter,
+      'verseParams': _verseController.text.trim(),
+    };
+
+    setState(() {
+      if (_isFavorited) {
+        _favorites.removeWhere((f) =>
+            f['bookId'] == fav['bookId'] &&
+            f['chapter'] == fav['chapter'] &&
+            f['verseParams'] == fav['verseParams']);
+        _isFavorited = false;
+      } else {
+        _favorites.insert(0, fav);
+        _isFavorited = true;
+      }
+    });
+    _saveFavorites();
+  }
+
+  void _checkIfFavorited() {
+    if (_selectedBook == null || _selectedChapter == null) {
+      _isFavorited = false;
+      return;
+    }
+    final vp = _verseController.text.trim();
+    _isFavorited = _favorites.any((f) =>
+        f['bookId'] == _selectedBook!['id'] &&
+        f['chapter'] == _selectedChapter &&
+        f['verseParams'] == vp);
+  }
+
+  void _loadFavorite(Map<String, dynamic> fav) {
+    // Find the book in _books by bookId
+    final book = _books.firstWhere(
+      (b) => b['id'] == fav['bookId'],
+      orElse: () => <String, dynamic>{},
+    );
+    if (book.isEmpty) return;
+
+    setState(() {
+      _selectedBook = book;
+      _selectedChapter = fav['chapter'];
+      _verseController.text = fav['verseParams'] ?? '';
+      _bookController.text = book['name'];
+    });
+    _searchBible();
+  }
+
+  void _removeFavorite(int index) {
+    setState(() {
+      _favorites.removeAt(index);
+    });
+    _saveFavorites();
+    _checkIfFavorited();
+  }
+  // --- END FAVORITES LOGIC ---
+
   Future<void> _searchBible() async {
     if (_selectedBook == null || _selectedChapter == null) return;
 
@@ -75,19 +177,19 @@ class _BibleScreenState extends State<BibleScreen> {
     final vParams = _verseController.text.trim();
 
     if (vParams.isNotEmpty) {
-      // Fetch with range support
       verses = await _bibleService.getVersesRange(
         _selectedBook!['id'],
         _selectedChapter!,
         vParams,
       );
     } else {
-      // Fetch full chapter
       verses = await _bibleService.getChapter(
         _selectedBook!['id'],
         _selectedChapter!,
       );
     }
+
+    _checkIfFavorited();
 
     setState(() {
       _verses = verses;
@@ -101,6 +203,7 @@ class _BibleScreenState extends State<BibleScreen> {
   }
 
   void _backToSearch() {
+    // Preserve _selectedBook, _selectedChapter, and _bookController
     setState(() {
       _showReader = false;
       _verses = [];
@@ -124,6 +227,37 @@ class _BibleScreenState extends State<BibleScreen> {
           style: GoogleFonts.playfairDisplay(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
+        actions: _showReader
+            ? [
+                GestureDetector(
+                  onTap: _toggleFavorite,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          _isFavorited ? Icons.favorite : Icons.favorite_border,
+                          color:
+                              _isFavorited ? Colors.redAccent : Colors.white54,
+                          size: 24,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          _isFavorited ? 'Favorito' : 'Agregar a\nfavoritos',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 9,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ]
+            : null,
       ),
       body: Container(
         decoration: const BoxDecoration(
@@ -154,11 +288,8 @@ class _BibleScreenState extends State<BibleScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const FlashyIcon(
-            icon: Icons.menu_book,
-            color: Color(0xFFFCD34D),
-            size: 64,
-          ),
+          _buildBibleHeader(),
+          const SizedBox(height: 24),
           const SizedBox(height: 16),
           Text(
             "Buscar en la Biblia",
@@ -182,6 +313,9 @@ class _BibleScreenState extends State<BibleScreen> {
           const SizedBox(height: 8),
           LayoutBuilder(builder: (context, constraints) {
             return Autocomplete<Map<String, dynamic>>(
+              initialValue: TextEditingValue(
+                text: _selectedBook?['name'] ?? '',
+              ),
               optionsBuilder: (TextEditingValue textEditingValue) {
                 if (textEditingValue.text == '') {
                   return const Iterable<Map<String, dynamic>>.empty();
@@ -202,6 +336,8 @@ class _BibleScreenState extends State<BibleScreen> {
               },
               fieldViewBuilder: (context, textEditingController, focusNode,
                   onFieldSubmitted) {
+                // Sync with our internal controller
+                _bookController.text = textEditingController.text;
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
                   decoration: BoxDecoration(
@@ -378,6 +514,56 @@ class _BibleScreenState extends State<BibleScreen> {
                 style: const TextStyle(color: Colors.red),
               ),
             ),
+
+          // --- FAVORITES SECTION ---
+          if (_favorites.isNotEmpty) ...[
+            const SizedBox(height: 40),
+            Row(
+              children: [
+                const Icon(Icons.bookmark, color: Color(0xFFFCD34D), size: 20),
+                const SizedBox(width: 8),
+                Text(
+                  "Favoritos",
+                  style: GoogleFonts.playfairDisplay(
+                    color: const Color(0xFFFCD34D),
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ...List.generate(_favorites.length, (index) {
+              final fav = _favorites[index];
+              final vp = fav['verseParams'] ?? '';
+              final rangeText = vp.isNotEmpty ? ':$vp' : '';
+              final label = "${fav['bookName']} ${fav['chapter']}$rangeText";
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white.withOpacity(0.1)),
+                ),
+                child: ListTile(
+                  leading: const Icon(Icons.menu_book,
+                      color: Color(0xFFFCD34D), size: 24),
+                  title: Text(
+                    label,
+                    style: GoogleFonts.inter(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.close, color: Colors.red, size: 20),
+                    onPressed: () => _removeFavorite(index),
+                  ),
+                  onTap: () => _loadFavorite(fav),
+                ),
+              );
+            }),
+          ],
         ],
       ),
     );
@@ -413,15 +599,42 @@ class _BibleScreenState extends State<BibleScreen> {
                 icon: const Icon(Icons.arrow_back, color: Colors.white),
                 onPressed: _backToSearch,
               ),
-              Text(
-                reference,
-                style: GoogleFonts.playfairDisplay(
-                  color: const Color(0xFFFCD34D),
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  reference,
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.playfairDisplay(
+                    color: const Color(0xFFFCD34D),
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-              const SizedBox(width: 48), // Spacer
+              GestureDetector(
+                onTap: _toggleFavorite,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _isFavorited ? Icons.favorite : Icons.favorite_border,
+                        color: _isFavorited ? Colors.redAccent : Colors.white54,
+                        size: 24,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _isFavorited ? 'Favorito' : 'Agregar a\nfavoritos',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 9,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -461,6 +674,97 @@ class _BibleScreenState extends State<BibleScreen> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildBibleHeader() {
+    return Center(
+      child: SizedBox(
+        height: 130,
+        width: 130,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // 1. Rotating Sunburst / Divine Rays (Restored)
+            Container(
+              width: 130,
+              height: 130,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: SweepGradient(
+                  colors: [
+                    const Color(0xFFFCD34D).withOpacity(0.0),
+                    const Color(0xFFFCD34D).withOpacity(0.15),
+                    const Color(0xFFFCD34D).withOpacity(0.0),
+                    const Color(0xFFFCD34D).withOpacity(0.15),
+                    const Color(0xFFFCD34D).withOpacity(0.0),
+                    const Color(0xFFFCD34D).withOpacity(0.15),
+                    const Color(0xFFFCD34D).withOpacity(0.0),
+                  ],
+                ),
+              ),
+            )
+                .animate(onPlay: (controller) => controller.repeat())
+                .rotate(duration: 8000.ms),
+
+            // 2. Pulsing Glow Core
+            Container(
+              width: 80,
+              height: 80,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFFCD34D).withOpacity(0.4),
+                    blurRadius: 20,
+                    spreadRadius: 3,
+                  )
+                ],
+              ),
+            )
+                .animate(
+                    onPlay: (controller) => controller.repeat(reverse: true))
+                .scale(
+                    duration: 1500.ms,
+                    begin: const Offset(0.9, 0.9),
+                    end: const Offset(1.1, 1.1),
+                    curve: Curves.easeInOut),
+
+            // 3. Realistic Bible Image (Floating)
+            Image.asset(
+              'assets/images/bible_3d.png',
+              width: 90,
+              height: 90,
+              fit: BoxFit.contain,
+              errorBuilder: (context, error, stackTrace) {
+                return Icon(
+                  Icons.menu_book_rounded,
+                  size: 55,
+                  color: const Color(0xFFFCD34D),
+                  shadows: [
+                    BoxShadow(
+                      color: const Color(0xFFFCD34D).withOpacity(0.5),
+                      blurRadius: 15,
+                      spreadRadius: 3,
+                    ),
+                  ],
+                );
+              },
+            )
+                .animate(
+                    onPlay: (controller) => controller.repeat(reverse: true))
+                .moveY(
+                    duration: 2000.ms,
+                    begin: -3,
+                    end: 3,
+                    curve: Curves.easeInOutQuad) // Float
+                .shimmer(
+                    duration: 3000.ms,
+                    color: const Color(0xFFFCD34D).withOpacity(0.3),
+                    angle: 0.5), // Subtle shimmer
+          ],
+        ),
+      ),
     );
   }
 }

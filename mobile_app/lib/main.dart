@@ -3,7 +3,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:workmanager/workmanager.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 import 'screens/overlay_screen.dart';
 import 'screens/home_screen.dart';
 import 'services/background_service.dart';
@@ -20,7 +20,13 @@ void overlayMain() {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (!kIsWeb) {
-    MobileAds.instance.initialize();
+    await UnityAds.init(
+      gameId: '6043691', // Android Game ID (Apple is 6043690)
+      testMode: true, // Set to true for testing, false for production
+      onComplete: () => debugPrint('Unity Ads Initialization Complete'),
+      onFailed: (error, message) =>
+          debugPrint('Unity Ads Initialization Failed: $error $message'),
+    );
   }
   // Request permissions for Overlay here in a real app
   runApp(const ManaApp());

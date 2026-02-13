@@ -17,8 +17,11 @@ class MediaScreen extends StatefulWidget {
 
 class _MediaScreenState extends State<MediaScreen> {
   List<dynamic> _allContent = [];
-  List<dynamic> _filteredContent = [];
   bool _isLoading = true;
+  bool _isLoadingMore = false;
+  int _currentPage = 1;
+  bool _hasMore = true;
+
   String _searchQuery = '';
   String _selectedFilter = 'all'; // 'all', 'youtube', 'spotify', 'message'
 
@@ -48,59 +51,77 @@ class _MediaScreenState extends State<MediaScreen> {
     return result;
   }
 
-  Future<void> _fetchContent() async {
+  String? _fixCoverUrl(String? url) {
+    if (url == null || url.isEmpty) return null;
+    // Replace localhost URLs with actual server IP
+    if (url.contains('localhost')) {
+      url = url.replaceAll(RegExp(r'http://localhost:\d+'), ApiConfig.baseUrl);
+    }
+    // If it's a relative path, prepend baseUrl
+    if (url.startsWith('/')) {
+      url = '${ApiConfig.baseUrl}$url';
+    }
+    return url;
+  }
+
+  Future<void> _fetchContent({bool refresh = false}) async {
+    if (refresh) {
+      setState(() {
+        _isLoading = true;
+        _currentPage = 1;
+        _allContent.clear();
+        _hasMore = true;
+      });
+    } else {
+      if (!_hasMore || _isLoadingMore) return;
+      setState(() => _isLoadingMore = true);
+    }
+
     try {
-      final response =
-          await http.get(Uri.parse('${ApiConfig.baseUrl}/api/content'));
+      final url = Uri.parse(
+          '${ApiConfig.baseUrl}/api/content?page=$_currentPage&limit=25&search=$_searchQuery&type=$_selectedFilter');
+
+      final response = await http.get(url);
+
       if (response.statusCode == 200) {
         final json = jsonDecode(response.body);
+        final List<dynamic> newData = json['data'];
+
         setState(() {
-          _allContent = json['data'];
-          _filteredContent = _allContent;
+          _allContent.addAll(newData);
           _isLoading = false;
+          _isLoadingMore = false;
+          if (newData.length < 25) {
+            _hasMore = false;
+          } else {
+            _currentPage++;
+          }
         });
       }
     } catch (e) {
       debugPrint("Error fetching media: $e");
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _isLoadingMore = false;
+      });
     }
-  }
-
-  void _applyFilters() {
-    setState(() {
-      _filteredContent = _allContent.where((item) {
-        // Type filter
-        if (_selectedFilter != 'all' && item['type'] != _selectedFilter) {
-          return false;
-        }
-        // Search filter
-        if (_searchQuery.isNotEmpty) {
-          final titleNorm = _normalizeText(item['title'] ?? '');
-          final queryNorm = _normalizeText(_searchQuery);
-          if (!titleNorm.contains(queryNorm)) {
-            return false;
-          }
-        }
-        return true;
-      }).toList();
-    });
   }
 
   void _onSearchChanged(String value) {
     _searchQuery = value;
-    _applyFilters();
+    _fetchContent(refresh: true);
   }
 
   void _onFilterSelected(String filter) {
     _selectedFilter = filter;
-    _applyFilters();
+    _fetchContent(refresh: true);
   }
 
   void _openContent(Map<String, dynamic> item) async {
     final type = item['type'] ?? 'youtube';
     final url = item['url'] ?? '';
     final isPremiere = item['is_premiere'] == true;
-    final coverImage = item['cover_image'];
+    final coverImage = _fixCoverUrl(item['cover_image']);
     final title = item['title'] ?? 'Contenido';
 
     // ========================================
@@ -242,11 +263,11 @@ class _MediaScreenState extends State<MediaScreen> {
 
             // Content List
             Expanded(
-              child: _isLoading
+              child: _isLoading && _allContent.isEmpty
                   ? const Center(
                       child:
                           CircularProgressIndicator(color: Color(0xFFFCD34D)))
-                  : _filteredContent.isEmpty
+                  : _allContent.isEmpty
                       ? Center(
                           child: Text(
                             "No se encontró contenido",
@@ -254,13 +275,42 @@ class _MediaScreenState extends State<MediaScreen> {
                           ),
                         )
                       : RefreshIndicator(
-                          onRefresh: _fetchContent,
+                          onRefresh: () => _fetchContent(refresh: true),
                           color: const Color(0xFFFCD34D),
                           child: ListView.builder(
                             padding: const EdgeInsets.all(16),
-                            itemCount: _filteredContent.length,
+                            itemCount:
+                                _allContent.length + 1, // +1 for Loader/Button
                             itemBuilder: (context, index) {
-                              final item = _filteredContent[index];
+                              if (index == _allContent.length) {
+                                // Bottom Loader / Load More
+                                return Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 16),
+                                  child: Center(
+                                    child: _hasMore
+                                        ? (_isLoadingMore
+                                            ? const CircularProgressIndicator(
+                                                color: Color(0xFFFCD34D))
+                                            : ElevatedButton(
+                                                onPressed: () =>
+                                                    _fetchContent(),
+                                                style: ElevatedButton.styleFrom(
+                                                  backgroundColor:
+                                                      const Color(0xFFFCD34D),
+                                                  foregroundColor: Colors.black,
+                                                ),
+                                                child: const Text("Cargar Más"),
+                                              ))
+                                        : Text(
+                                            "Has llegado al final",
+                                            style: GoogleFonts.inter(
+                                                color: Colors.grey),
+                                          ),
+                                  ),
+                                );
+                              }
+                              final item = _allContent[index];
                               return _buildContentCard(item);
                             },
                           ),

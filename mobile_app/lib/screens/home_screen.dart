@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import '../services/api_config.dart'; // Config API
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter/foundation.dart'; // Web check
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart'; // AdMob
+import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'bible_screen.dart';
@@ -25,6 +26,7 @@ import '../services/verse_service.dart';
 import '../services/update_service.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../widgets/divine_gate.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -40,25 +42,20 @@ class _HomeScreenState extends State<HomeScreen>
   Map<String, dynamic>? _currentUser;
 
   // Ads
-  NativeAd? _nativeAd;
-  bool _isNativeAdLoaded = false;
-  RewardedAd? _rewardedAd;
-  final String _nativeAdUnitId = 'ca-app-pub-3291559024809087/2663852316';
-
-  final String _rewardedAdUnitId = 'ca-app-pub-3291559024809087/6535940295';
-  // TODO: Replace with Real Banner ID
-  final String _bannerAdUnitId = 'ca-app-pub-3291559024809087/9391605281';
-  BannerAd? _bannerAd;
-  bool _isBannerAdLoaded = false;
+  final String _bannerPlacementId = 'Banner_Android';
+  final String _rewardedPlacementId = 'Rewarded_Android';
 
   // Current Verse State
   String currentVerse = "Todo lo puedo en Cristo que me fortalece.";
   String currentRef = "Filipenses 4:13";
 
-  // Media State
-  Map<String, dynamic>? latestYoutube;
-  Map<String, dynamic>? latestSpotify;
-  Map<String, dynamic>? latestMessage;
+  // Media State (premiere + normal per type)
+  Map<String, dynamic>? ytPremiere;
+  Map<String, dynamic>? ytNormal;
+  Map<String, dynamic>? spPremiere;
+  Map<String, dynamic>? spNormal;
+  Map<String, dynamic>? msgPremiere;
+  Map<String, dynamic>? msgNormal;
 
   // Navigation State
   int _currentIndex = 0;
@@ -67,6 +64,7 @@ class _HomeScreenState extends State<HomeScreen>
   // Animation
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
+  String _appVersion = '';
 
   @override
   void initState() {
@@ -81,15 +79,42 @@ class _HomeScreenState extends State<HomeScreen>
         CurvedAnimation(parent: _fadeController, curve: Curves.easeIn);
     _fadeController.forward();
 
-    _loadDailyVerse();
+    // _loadDailyVerse(); // Now loaded via _fetchFromBackend
     _fetchFromBackend();
     _checkSession();
     _loadAds();
+    _loadAppVersion();
 
     // Auto-update check
     Future.delayed(const Duration(seconds: 3), () {
       if (mounted) UpdateService.checkForUpdates(context);
     });
+
+    _loadBadgeCount();
+  }
+
+  Future<void> _loadBadgeCount() async {
+    try {
+      final results = await Future.wait([
+        http.get(Uri.parse('${ApiConfig.baseUrl}/api/news')),
+        http.get(Uri.parse('${ApiConfig.baseUrl}/api/user-ads')),
+      ]);
+
+      int count = 0;
+      if (results[0].statusCode == 200) {
+        final data = jsonDecode(results[0].body);
+        count += (data['data'] as List).length;
+      }
+      if (results[1].statusCode == 200) {
+        final data = jsonDecode(results[1].body);
+        count += (data['data'] as List).length;
+      }
+
+      // Update badge
+      AdsNotifier.instance.setBadgeCount(count);
+    } catch (e) {
+      debugPrint("Error fetching badge count: $e");
+    }
   }
 
   Future<void> _checkSession() async {
@@ -99,112 +124,60 @@ class _HomeScreenState extends State<HomeScreen>
     }
   }
 
+  Future<void> _loadAppVersion() async {
+    final packageInfo = await PackageInfo.fromPlatform();
+    if (mounted) {
+      setState(() {
+        _appVersion = "v${packageInfo.version} (${packageInfo.buildNumber})";
+      });
+    }
+  }
+
   @override
   void dispose() {
-    _nativeAd?.dispose();
-
-    _bannerAd?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _fadeController.dispose();
     super.dispose();
   }
 
   void _loadAds() {
-    if (kIsWeb) return; // Disable ads on web
-    _nativeAd = NativeAd(
-      adUnitId: _nativeAdUnitId,
-      factoryId: 'listTile',
-      request: const AdRequest(),
-      listener: NativeAdListener(
-        onAdLoaded: (ad) {
-          setState(() {
-            _isNativeAdLoaded = true;
-          });
-        },
-        onAdFailedToLoad: (ad, error) {
-          ad.dispose();
-          print('NativeAd failed to load: $error');
-        },
-      ),
-    )..load();
-
-    RewardedAd.load(
-        adUnitId: _rewardedAdUnitId,
-        request: const AdRequest(),
-        rewardedAdLoadCallback: RewardedAdLoadCallback(
-          onAdLoaded: (ad) {
-            _rewardedAd = ad;
-          },
-          onAdFailedToLoad: (error) {
-            print('RewardedAd failed to load: $error');
-          },
-        ));
-
-    _bannerAd = BannerAd(
-      adUnitId: _bannerAdUnitId,
-      size: AdSize.banner,
-      request: const AdRequest(),
-      listener: BannerAdListener(
-        onAdLoaded: (_) {
-          setState(() {
-            _isBannerAdLoaded = true;
-          });
-        },
-        onAdFailedToLoad: (ad, error) {
-          ad.dispose();
-          print('BannerAd failed to load: $error');
-        },
-      ),
-    )..load();
-  }
-
-  void _showRewardedAd() {
-    if (_rewardedAd != null) {
-      _rewardedAd!.show(onUserEarnedReward: (ad, reward) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("¡Gracias por apoyar la app!")));
-      });
-      _rewardedAd = null;
-      _loadAds(); // Reload
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text("El anuncio aún no está listo. Intenta luego.")));
-    }
+    if (kIsWeb) return;
+    UnityAds.load(
+      placementId: _rewardedPlacementId,
+      onComplete: (placementId) => debugPrint('Load Complete $placementId'),
+      onFailed: (placementId, error, message) =>
+          debugPrint('Load Failed $placementId: $error $message'),
+    );
   }
 
   Future<void> _fetchFromBackend() async {
     try {
-      final response =
-          await http.get(Uri.parse('${ApiConfig.baseUrl}/api/content'));
+      final response = await http
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/content/home-data'));
 
       if (response.statusCode == 200) {
         final json = jsonDecode(response.body);
-        final List data = json['data'];
-
-        Map<String, dynamic>? yt;
-        Map<String, dynamic>? sp;
-        Map<String, dynamic>? msg;
-
-        // Find latest of each type
-        for (var item in data) {
-          final type = item['type'] as String? ?? 'youtube';
-          if (type == 'youtube' && yt == null) yt = item;
-          if (type == 'spotify' && sp == null) sp = item;
-          if (type == 'message' && msg == null) msg = item;
-          if (yt != null && sp != null && msg != null) break;
-        }
 
         if (mounted) {
           setState(() {
-            latestYoutube = yt;
-            latestSpotify = sp;
-            latestMessage = msg;
+            // Content only (verse handled by _loadDailyVerse)
+            if (json['content'] != null) {
+              final c = json['content'];
+              ytPremiere = c['youtube']?['premiere'];
+              ytNormal = c['youtube']?['normal'];
+              spPremiere = c['spotify']?['premiere'];
+              spNormal = c['spotify']?['normal'];
+              msgPremiere = c['message']?['premiere'];
+              msgNormal = c['message']?['normal'];
+            }
           });
         }
       }
     } catch (e) {
       debugPrint("Error fetching home data: $e");
     }
+    // Always load the real verse text
+    if (mounted) _loadDailyVerse();
   }
 
   PopupMenuItem<String> _buildMenuItem(String text, IconData icon,
@@ -241,11 +214,27 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   // Handle content tap: show premiere animation if is_premiere, otherwise run fallback
+  // Fix cover_image URLs that may contain localhost
+  String? _fixCoverUrl(String? url) {
+    if (url == null || url.isEmpty) return null;
+    // Replace localhost URLs with actual server IP
+    if (url.contains('localhost')) {
+      url = url.replaceAll(RegExp(r'http://localhost:\d+'), ApiConfig.baseUrl);
+    }
+    // If it's a relative path, prepend baseUrl
+    if (url.startsWith('/')) {
+      url = '${ApiConfig.baseUrl}$url';
+    }
+    return url;
+  }
+
+  // Handle content tap: show premiere animation if is_premiere, otherwise run fallback
   void _handleContentTap(Map<String, dynamic> item, VoidCallback fallback) {
     final isPremiere = item['is_premiere'] == true;
-    final coverImage = item['cover_image'];
+    final coverImage = _fixCoverUrl(item['cover_image'] as String?);
     final title = item['title'] ?? 'Contenido';
     final url = item['url'] ?? '';
+    final type = item['type'] ?? 'youtube';
 
     if (isPremiere) {
       Navigator.push(
@@ -257,6 +246,7 @@ class _HomeScreenState extends State<HomeScreen>
             title: title,
             coverImage: coverImage,
             url: url,
+            type: type, // Pass type to PremiereCard
           ),
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             return FadeTransition(opacity: animation, child: child);
@@ -264,7 +254,23 @@ class _HomeScreenState extends State<HomeScreen>
         ),
       );
     } else {
-      fallback();
+      // Standard content -> Divine Gate -> Content
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => DivineGateScreen(
+            onUnlock: () {
+              if (type == 'youtube' || type == 'message') {
+                _playYoutube(url);
+              } else if (type == 'spotify') {
+                _openSpotify(url);
+              } else {
+                fallback(); // Default fallback (url launcher)
+              }
+            },
+          ),
+        ),
+      );
     }
   }
 
@@ -323,7 +329,7 @@ class _HomeScreenState extends State<HomeScreen>
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        height: 130, // Compact height
+        height: 100, // Compact height
         margin: const EdgeInsets.only(bottom: 16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
@@ -382,7 +388,7 @@ class _HomeScreenState extends State<HomeScreen>
                   right: 12,
                   child: Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFCD34D),
                       borderRadius: BorderRadius.circular(20),
@@ -397,12 +403,12 @@ class _HomeScreenState extends State<HomeScreen>
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         const Icon(Icons.flash_on,
-                            size: 14, color: Colors.black),
-                        const SizedBox(width: 4),
+                            size: 10, color: Colors.black),
+                        const SizedBox(width: 2),
                         Text(
                           "ESTRENO",
                           style: GoogleFonts.inter(
-                            fontSize: 10,
+                            fontSize: 8,
                             fontWeight: FontWeight.w900,
                             color: Colors.black,
                             letterSpacing: 1.0,
@@ -423,28 +429,28 @@ class _HomeScreenState extends State<HomeScreen>
 
               // 4. Content Content
               Positioned(
-                bottom: 16,
-                left: 16,
-                right: 80, // Space for play button
+                bottom: 10,
+                left: 12,
+                right: 60, // Space for play button
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       actionLabel,
                       style: GoogleFonts.inter(
-                        fontSize: 10,
+                        fontSize: 8,
                         fontWeight: FontWeight.bold,
                         color: Colors.white.withOpacity(0.8),
                         letterSpacing: 1.5,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 2),
                     Text(
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.outfit(
-                        fontSize: 22,
+                        fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: Colors.white,
                         shadows: [
@@ -462,11 +468,11 @@ class _HomeScreenState extends State<HomeScreen>
 
               // 5. Play Button Circle
               Positioned(
-                bottom: 16,
-                right: 16,
+                bottom: 10,
+                right: 12,
                 child: Container(
-                  width: 50,
-                  height: 50,
+                  width: 40,
+                  height: 40,
                   decoration: BoxDecoration(
                     color: Colors.white,
                     shape: BoxShape.circle,
@@ -497,23 +503,64 @@ class _HomeScreenState extends State<HomeScreen>
         );
   }
 
+  void _showRewardedAd() {
+    if (kIsWeb) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Anuncios no disponibles en Web")),
+      );
+      return;
+    }
+    UnityAds.showVideoAd(
+      placementId: _rewardedPlacementId,
+      onStart: (placementId) => debugPrint('Video Ad $placementId started'),
+      onClick: (placementId) => debugPrint('Video Ad $placementId click'),
+      onSkipped: (placementId) => debugPrint('Video Ad $placementId skipped'),
+      onComplete: (placementId) {
+        debugPrint('Video Ad $placementId completed');
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("¡Gracias por tu apoyo!")),
+        );
+      },
+      onFailed: (placementId, error, message) =>
+          debugPrint('Video Ad $placementId failed: $error $message'),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(
-        index: _currentIndex,
+      body: Stack(
         children: [
-          // 0: Home Feed
-          _buildHomeContent(),
-          // 1: Bible Reader
-          const BibleScreen(),
-          // 2: Media Library
-          const MediaScreen(),
-          // 3: Channels
-          // 3: Channels
-          const ChannelsScreen(),
-          // 4: Ads
-          const AdsScreen(),
+          IndexedStack(
+            index: _currentIndex,
+            children: [
+              // 0: Home Feed
+              _buildHomeContent(),
+              // 1: Bible Reader
+              const BibleScreen(),
+              // 2: Media Library
+              const MediaScreen(),
+              // 3: Channels
+              const ChannelsScreen(),
+              // 4: Ads
+              const AdsScreen(),
+            ],
+          ),
+          // Version Watermark
+          Positioned(
+            bottom: 5,
+            right: 8,
+            child: IgnorePointer(
+              child: Text(
+                _appVersion,
+                style: GoogleFonts.inter(
+                  color: Colors.white.withOpacity(0.15),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       // Bottom Navigation
@@ -534,16 +581,58 @@ class _HomeScreenState extends State<HomeScreen>
               _currentIndex = index;
             });
           },
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.home), label: "Inicio"),
-            BottomNavigationBarItem(
+          items: [
+            const BottomNavigationBarItem(
+                icon: Icon(Icons.home), label: "Inicio"),
+            const BottomNavigationBarItem(
                 icon: Icon(Icons.menu_book), label: "Biblia"),
-            BottomNavigationBarItem(
+            const BottomNavigationBarItem(
                 icon: Icon(Icons.play_circle_filled), label: "Medios"),
-            BottomNavigationBarItem(
+            const BottomNavigationBarItem(
                 icon: Icon(Icons.subscriptions), label: "Canales"),
             BottomNavigationBarItem(
-                icon: Icon(Icons.campaign), label: "Anuncios"),
+              icon: AnimatedBuilder(
+                animation: AdsNotifier.instance,
+                builder: (context, child) {
+                  final count = AdsNotifier.instance.badgeCount;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.campaign),
+                      if (count > 0)
+                        Positioned(
+                          right: -5,
+                          top: -5,
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: const BoxDecoration(
+                              color: Colors.red,
+                              shape: BoxShape.circle,
+                            ),
+                            constraints: const BoxConstraints(
+                              minWidth: 16,
+                              minHeight: 16,
+                            ),
+                            child: Text(
+                              '$count',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              textAlign: TextAlign.center,
+                            ),
+                          ).animate().scale(
+                                duration: 300.ms,
+                                curve: Curves.elasticOut,
+                              ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              label: "Anuncios",
+            ),
           ],
         ),
       ),
@@ -872,75 +961,108 @@ class _HomeScreenState extends State<HomeScreen>
                       ),
                     ),
 
-                    const SizedBox(height: 30),
+                    const SizedBox(height: 20),
 
-                    if (_isNativeAdLoaded && _nativeAd != null)
-                      Container(
-                        height: 72,
-                        margin: const EdgeInsets.symmetric(
-                            horizontal: 20, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.05),
+                    // Banner Ad (between verse and content)
+                    if (!kIsWeb)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: ClipRRect(
                           borderRadius: BorderRadius.circular(12),
-                          border:
-                              Border.all(color: Colors.white.withOpacity(0.1)),
+                          child: UnityBannerAd(
+                            placementId: _bannerPlacementId,
+                            onLoad: (placementId) =>
+                                debugPrint('Banner loaded: $placementId'),
+                            onFailed: (placementId, error, message) => debugPrint(
+                                'Banner Ad $placementId failed: $error $message'),
+                          ),
                         ),
-                        child: AdWidget(ad: _nativeAd!),
                       ),
 
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 16),
 
-                    // Content Cards (Latest of EACH platform)
+                    // Content Cards (premiere + normal per type)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20),
                       child: Column(
                         children: [
-                          if (latestYoutube != null)
+                          // YouTube Premiere
+                          if (ytPremiere != null)
                             _buildContentCard(
-                              title: latestYoutube!['title'],
+                              title: ytPremiere!['title'],
                               type: 'youtube',
-                              isPremiere: latestYoutube!['is_premiere'] == true,
-                              coverImage: latestYoutube!['cover_image'],
+                              isPremiere: true,
+                              coverImage: ytPremiere!['cover_image'],
                               onTap: () => _handleContentTap(
-                                latestYoutube!,
-                                () => _playYoutube(latestYoutube!['url']),
+                                ytPremiere!,
+                                () => _playYoutube(ytPremiere!['url']),
                               ),
                             ),
-                          if (latestSpotify != null)
+                          // YouTube Normal
+                          if (ytNormal != null)
                             _buildContentCard(
-                              title: latestSpotify!['title'],
+                              title: ytNormal!['title'],
+                              type: 'youtube',
+                              isPremiere: false,
+                              coverImage: ytNormal!['cover_image'],
+                              onTap: () => _handleContentTap(
+                                ytNormal!,
+                                () => _playYoutube(ytNormal!['url']),
+                              ),
+                            ),
+                          // Spotify Premiere
+                          if (spPremiere != null)
+                            _buildContentCard(
+                              title: spPremiere!['title'],
                               type: 'spotify',
-                              isPremiere: latestSpotify!['is_premiere'] == true,
-                              coverImage: latestSpotify!['cover_image'],
+                              isPremiere: true,
+                              coverImage: spPremiere!['cover_image'],
                               onTap: () => _handleContentTap(
-                                latestSpotify!,
-                                () => _openSpotify(latestSpotify!['url']),
+                                spPremiere!,
+                                () => _openSpotify(spPremiere!['url']),
                               ),
                             ),
-                          if (latestMessage != null)
+                          // Spotify Normal
+                          if (spNormal != null)
                             _buildContentCard(
-                              title: latestMessage!['title'],
-                              type: 'message',
-                              isPremiere: latestMessage!['is_premiere'] == true,
-                              coverImage: latestMessage!['cover_image'],
+                              title: spNormal!['title'],
+                              type: 'spotify',
+                              isPremiere: false,
+                              coverImage: spNormal!['cover_image'],
                               onTap: () => _handleContentTap(
-                                latestMessage!,
-                                () => _openSpotify(latestMessage!['url']),
+                                spNormal!,
+                                () => _openSpotify(spNormal!['url']),
+                              ),
+                            ),
+                          // Message Premiere
+                          if (msgPremiere != null)
+                            _buildContentCard(
+                              title: msgPremiere!['title'],
+                              type: 'message',
+                              isPremiere: true,
+                              coverImage: msgPremiere!['cover_image'],
+                              onTap: () => _handleContentTap(
+                                msgPremiere!,
+                                () => _openSpotify(msgPremiere!['url']),
+                              ),
+                            ),
+                          // Message Normal
+                          if (msgNormal != null)
+                            _buildContentCard(
+                              title: msgNormal!['title'],
+                              type: 'message',
+                              isPremiere: false,
+                              coverImage: msgNormal!['cover_image'],
+                              onTap: () => _handleContentTap(
+                                msgNormal!,
+                                () => _openSpotify(msgNormal!['url']),
                               ),
                             ),
                         ],
                       ),
                     ),
 
-                    const SizedBox(height: 40),
-
-                    // Ad Banner Placeholder
-                    if (_isBannerAdLoaded && _bannerAd != null)
-                      SizedBox(
-                        height: _bannerAd!.size.height.toDouble(),
-                        width: _bannerAd!.size.width.toDouble(),
-                        child: AdWidget(ad: _bannerAd!),
-                      ),
+                    const SizedBox(height: 30),
                   ]
                       .animate(interval: 100.ms)
                       .fadeIn(duration: 800.ms)
